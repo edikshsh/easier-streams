@@ -38,7 +38,13 @@ export class ForkTransform<TSource> extends BaseTransform<TSource, Tagged<TSourc
     }
 
     _transform(chunk: TSource, _encoding: BufferEncoding, callback: TransformCallback) {
-        callback(null, { data: chunk, result: this.filterFunction(chunk) });
+        let result: boolean;
+        try {
+            result = this.filterFunction(chunk);
+        } catch (error) {
+            return callback(error as Error);
+        }
+        callback(null, { data: chunk, result });
     }
 }
 
@@ -68,6 +74,12 @@ export class AsyncForkTransform<TSource> extends BaseTransform<TSource, Tagged<T
     }
 
     async _transform(chunk: TSource, _encoding: BufferEncoding, callback: TransformCallback) {
-        callback(null, { data: chunk, result: await this.filterFunction(chunk) });
+        let result: boolean;
+        try {
+            result = await this.filterFunction(chunk);
+        } catch (error) {
+            return callback(error as Error);
+        }
+        callback(null, { data: chunk, result });
     }
 }
