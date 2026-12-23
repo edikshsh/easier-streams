@@ -1,3 +1,4 @@
+import './transforms/base/pipe-methods';
 import { TransformOptions } from 'stream';
 import { AsyncTransformFunction } from './transforms/base/simple-async-transform';
 import { TransformFunction } from './transforms/base/simple-transform';

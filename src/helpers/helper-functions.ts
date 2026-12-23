@@ -15,6 +15,10 @@ export function noop(...args: any[]) {
     return undefined;
 }
 
+export function isPromiseLike(value: unknown): value is PromiseLike<any> {
+    return typeof (value as PromiseLike<unknown> | null | undefined)?.then === 'function';
+}
+
 export function range(len: number, start = 0) {
     return Array.from({ length: len }, (_, i) => start + i);
 }

@@ -300,7 +300,7 @@ const asyncDouble = new SimpleAsyncTransform(async (n: number) => n * 2, { objec
 
 Base class for custom transforms. Extends Node.js `Transform` and adds:
 - `promisifyEvents(resolveEvents, rejectEvents)` — waits for stream events as a promise
-- `pipeOne(next)`, `pipeBroadcast(destinations)`, `pipeTo(writable)`, `errorsTo(errorStream)` — see [Chaining](#chaining)
+- `pipeOne(next)`, `pipeMap(fn)`, `pipeFilter(fn)` and the other chaining methods — see [Chaining](#chaining)
 - `toArray()` — typed version of Node's `toArray`
 
 ```typescript
@@ -317,22 +317,34 @@ class MyTransform extends BaseTransform<number, string> {
 
 ### Chaining
 
-`pipeOne` connects the next step and returns it. A step can be a transform, a plain sync or async function, or a stream from another library. Types are checked along the chain.
+Each `pipe...` method adds a step and returns it, so steps can be chained. Types are checked along the chain, and every function can be sync or async.
 
 ```typescript
 import { transformer, typed } from 'easier-streams';
 
 await transformer
     .fromIterable(rows)
-    .pipeOne((row) => parseRow(row))               // plain function, sync or async
-    .pipeOne(transformer.filter(isValid))          // library transform
+    .pipeMap(parseRow)
+    .pipeFilter(isValid)
     .pipeOne(typed<Row, string>(json2csvStream))   // stream from another library
     .pipeTo(createWriteStream('out.csv'));         // resolves when written, rejects if any step fails
 ```
 
-- A function that returns `undefined` or `null` drops the item.
+| Method | What it does |
+|---|---|
+| `pipeMap(fn)` | Replaces each item with the result. Returning `undefined` or `null` drops the item. |
+| `pipeMap(fn, { concurrency: 5 })` | The same, with up to 5 calls at once. **The order is not kept.** |
+| `pipeFilter(fn)` | Keeps the items for which `fn` returns `true`. A type guard narrows the type. |
+| `pipeTap(fn)` | Calls `fn` with each item, waits for it, and passes the item on. |
+| `pipeBatch(n)` | Groups items into arrays of `n`. The last one can be smaller. |
+| `pipeFlat()` | Emits the elements of each array one by one, without `null` and `undefined`. |
+| `pipeFork(fn)` | Splits the chain into `{ filterTrueTransform, filterFalseTransform }`. Read both. |
+| `pipeOne(next)` | Adds a ready-made transform, a function, or a stream from another library. |
+| `pipeBroadcast([a, b])` | Sends every item to each destination and returns a chain for each. The slowest one sets the pace, and if one fails, all of them stop. |
+| `pipeTo(writable)` | Ends the chain. Resolves when everything is written, and rejects if any step fails. |
+
+- **`.map()` and `.filter()` without the prefix are Node's own methods.** They return a plain, untyped `Readable`, which has none of the methods above. Editors show them struck through on a chain.
 - `typed<In, Out>(stream)` declares the item types of another library's stream. It is a promise to the compiler and isn't checked at runtime. Without it, the next step receives `unknown`.
-- `pipeBroadcast([a, b])` sends every item to each destination and returns a chain for each. The slowest one sets the pace, and if one fails, all of them stop.
 
 #### Collecting failed items
 
@@ -345,7 +357,7 @@ const errors = transformer.passThrough<StreamError>();
 
 const chain = transformer
     .fromIterable(['1', 'oops', '3'])
-    .pipeOne((text) => {
+    .pipeMap((text) => {
         const n = Number(text);
         if (Number.isNaN(n)) throw new Error('not a number');
         return n;

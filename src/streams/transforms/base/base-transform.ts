@@ -3,7 +3,7 @@ import { pipeline as streamPipelinePromise } from 'node:stream/promises';
 import { PromisifyEventReturnType } from '../../../emitters/Emitter';
 import { EventEmitterTypes } from '../../../emitters/event-emitter-types.interface';
 import { eventPromisifier } from '../../../emitters/eventPromisifier';
-import { noop } from '../../../helpers/helper-functions';
+import { isPromiseLike, noop } from '../../../helpers/helper-functions';
 import { TransformEvents } from '../typed-transform/transform-events.type';
 import { ErrorCollector } from '../../errors';
 import { StreamTypes, TypedStream } from '../typed-transform/typed-stream';
@@ -14,8 +14,14 @@ import { TypedTransformCallback } from '../types/typed-transform-callback';
 export type ItemFunction<TSource, TResult> = (item: TSource) => TResult;
 export type ItemFunctionOutput<TResult> = NonNullable<Awaited<TResult>>;
 
-// Carries the item types on the class, without adding a field at runtime.
-export interface BaseTransform<TSource, TDestination> extends StreamTypes<TSource, TDestination> {}
+// Types only: carries the item types on the class, and adds editor hints to Node's own methods.
+export interface BaseTransform<TSource, TDestination> extends StreamTypes<TSource, TDestination> {
+    /** @deprecated This is Node's `map`: it returns a plain, untyped Readable and leaves the chain. Use `pipeMap`. */
+    map(...args: Parameters<Readable['map']>): ReturnType<Readable['map']>;
+
+    /** @deprecated This is Node's `filter`: it returns a plain, untyped Readable and leaves the chain. Use `pipeFilter`. */
+    filter(...args: Parameters<Readable['filter']>): ReturnType<Readable['filter']>;
+}
 
 export class BaseTransform<TSource, TDestination>
     extends Transform
@@ -197,10 +203,10 @@ class FunctionTransform<TSource, TDestination> extends BaseTransform<TSource, TD
         } catch (error) {
             return this.failItem(error, chunk, callback);
         }
-        if (typeof (result as PromiseLike<unknown> | undefined)?.then !== 'function') {
+        if (!isPromiseLike(result)) {
             return callback(null, result as TDestination);
         }
-        (result as PromiseLike<TDestination>).then(
+        result.then(
             (value) => callback(null, value),
             (error) => this.failItem(error, chunk, callback),
         );

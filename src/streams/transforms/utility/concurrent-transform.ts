@@ -57,7 +57,11 @@ export class ConcurrentTransform<TSource, TDestination> extends BaseTransform<TS
         }
 
         try {
-            this.push(await this.transformer(item, this));
+            const result = await this.transformer(item, this);
+            // like the other transforms, drop empty results: pushing null would end the stream
+            if (result != null) {
+                this.push(result);
+            }
             return true;
         } catch (error) {
             await new Promise<void>((resolve) =>
