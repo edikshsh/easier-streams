@@ -35,6 +35,7 @@ export class ForkTransform<TSource> extends BaseTransform<TSource, Tagged<TSourc
         this.pipe = throwOnExternalPipe as unknown as typeof this.pipe;
         this.pipeOne = throwOnExternalPipe as unknown as typeof this.pipeOne;
         this.pipeBroadcast = throwOnExternalPipe as unknown as typeof this.pipeBroadcast;
+        this.pipeTo = throwOnExternalPipe as unknown as typeof this.pipeTo;
     }
 
     _transform(chunk: TSource, _encoding: BufferEncoding, callback: TransformCallback) {
@@ -71,6 +72,7 @@ export class AsyncForkTransform<TSource> extends BaseTransform<TSource, Tagged<T
         this.pipe = throwOnExternalPipe as unknown as typeof this.pipe;
         this.pipeOne = throwOnExternalPipe as unknown as typeof this.pipeOne;
         this.pipeBroadcast = throwOnExternalPipe as unknown as typeof this.pipeBroadcast;
+        this.pipeTo = throwOnExternalPipe as unknown as typeof this.pipeTo;
     }
 
     async _transform(chunk: TSource, _encoding: BufferEncoding, callback: TransformCallback) {
