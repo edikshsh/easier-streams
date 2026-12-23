@@ -14,11 +14,12 @@ export class SimpleAsyncTransform<TSource, TDestination> extends BaseTransform<T
     }
 
     async _transform(chunk: TSource, encoding: BufferEncoding, callback: TypedTransformCallback<TDestination>) {
+        let result: TDestination | undefined;
         try {
-            const result = await this.transformer(chunk, this as Transform);
-            return callback(null, result);
+            result = await this.transformer(chunk, this as Transform);
         } catch (error) {
-            return callback(error as Error);
+            return this.failItem(error, chunk, callback);
         }
+        callback(null, result);
     }
 }

@@ -43,7 +43,7 @@ export class ForkTransform<TSource> extends BaseTransform<TSource, Tagged<TSourc
         try {
             result = this.filterFunction(chunk);
         } catch (error) {
-            return callback(error as Error);
+            return this.failItem(error, chunk, callback);
         }
         callback(null, { data: chunk, result });
     }
@@ -80,7 +80,7 @@ export class AsyncForkTransform<TSource> extends BaseTransform<TSource, Tagged<T
         try {
             result = await this.filterFunction(chunk);
         } catch (error) {
-            return callback(error as Error);
+            return this.failItem(error, chunk, callback);
         }
         callback(null, { data: chunk, result });
     }

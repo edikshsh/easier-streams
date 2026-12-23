@@ -4,6 +4,7 @@ import { SimpleTransform } from './streams/transforms/base/simple-transform';
 import { BaseTransform } from './streams/transforms/base/base-transform';
 import { TypedTransform } from './streams/transforms/typed-transform/typed-transform.interface';
 import { typed, TypedStream } from './streams/transforms/typed-transform/typed-stream';
+import { StreamError } from './streams/errors';
 import { TypedEventEmitter } from './emitters/Emitter';
 
 export {
@@ -15,5 +16,6 @@ export {
     TypedTransform,
     TypedStream,
     typed,
+    StreamError,
     TypedEventEmitter,
 };

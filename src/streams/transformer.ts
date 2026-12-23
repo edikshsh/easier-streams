@@ -182,8 +182,7 @@ export class Transformer extends TransformerBase {
      * fork.filterTrueTransform.on('data', (data) => console.log(`true: ${data}`));
      * fork.filterFalseTransform.on('data', (data) => console.log(`false: ${data}`));
      *
-     * source.pipe(fork.filterTrueTransform);
-     * source.pipe(fork.filterFalseTransform);
+     * source.pipe(fork);
      *
      * await Promise.all([streamEnd(fork.filterTrueTransform), streamEnd(fork.filterFalseTransform)]);
      * // true: 1, false: 2, true: 3
@@ -359,8 +358,7 @@ export class AsyncTransformer extends TransformerBase {
      * fork.filterTrueTransform.on('data', (data) => console.log(`true: ${data}`));
      * fork.filterFalseTransform.on('data', (data) => console.log(`false: ${data}`));
      *
-     * source.pipe(fork.filterTrueTransform);
-     * source.pipe(fork.filterFalseTransform);
+     * source.pipe(fork);
      *
      * await Promise.all([streamEnd(fork.filterTrueTransform), streamEnd(fork.filterFalseTransform)]);
      * // true: 1, false: 2, true: 3

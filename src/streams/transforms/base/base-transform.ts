@@ -5,6 +5,7 @@ import { EventEmitterTypes } from '../../../emitters/event-emitter-types.interfa
 import { eventPromisifier } from '../../../emitters/eventPromisifier';
 import { noop } from '../../../helpers/helper-functions';
 import { TransformEvents } from '../typed-transform/transform-events.type';
+import { ErrorCollector } from '../../errors';
 import { StreamTypes, TypedStream } from '../typed-transform/typed-stream';
 import { TypedTransform } from '../typed-transform/typed-transform.interface';
 import { TypedTransformCallback } from '../types/typed-transform-callback';
@@ -20,6 +21,9 @@ export class BaseTransform<TSource, TDestination>
     extends Transform
     implements TypedTransform<TSource, TDestination>, EventEmitterTypes<TransformEvents<TDestination>>
 {
+    private previousStep?: BaseTransform<any, any>;
+    private errorCollector?: ErrorCollector;
+
     constructor(options?: TransformOptions) {
         super(options);
     }
@@ -105,6 +109,7 @@ export class BaseTransform<TSource, TDestination>
     pipeOne(next: Duplex | ItemFunction<TDestination, unknown>): BaseTransform<TDestination, any> {
         if (next instanceof BaseTransform) {
             streamPipeline(this as Readable, next, noop);
+            next.previousStep = this;
             return next;
         }
         if (typeof next === 'function') {
@@ -112,6 +117,7 @@ export class BaseTransform<TSource, TDestination>
         }
         const output = new FunctionTransform<any, any>((item) => item);
         streamPipeline(this as Readable, next, output, noop);
+        output.previousStep = this;
         return output;
     }
 
@@ -137,6 +143,39 @@ export class BaseTransform<TSource, TDestination>
         return streamPipelinePromise(this as Readable, destination);
     }
 
+    /**
+     * Sends items that fail in the steps above to `errorStream` as `StreamError` objects, and keeps the chain running.
+     * Covers the steps already connected above this point, up to the previous `errorsTo`.
+     * The error stream ends once all of those steps are done. It can be shared between chains that run together.
+     *
+     * The chain waits when the error stream is full, so something has to read it.
+     * Errors of the source and of streams from other libraries still stop the chain.
+     */
+    errorsTo(errorStream: Writable): this {
+        const collector = ErrorCollector.for(errorStream);
+        let step: BaseTransform<any, any> | undefined = this;
+        while (step && !step.errorCollector) {
+            step.errorCollector = collector;
+            collector.add(step);
+            step = step.previousStep;
+        }
+        collector.endIfIdle();
+        return this;
+    }
+
+    /** Handles an item that failed: goes to the error stream if there is one, and stops the chain otherwise. */
+    protected failItem(error: unknown, item: TSource, callback: (error?: Error | null) => void): void {
+        if (!this.errorCollector) {
+            return callback(error as Error);
+        }
+        this.errorCollector.report(this, error as Error, item, callback);
+    }
+
+    /** Lets work that is waiting for a full error stream continue, because this step is being stopped. */
+    protected stopReportingErrors() {
+        this.errorCollector?.release(this);
+    }
+
     toArray(options?: Parameters<Readable['toArray']>[0]): Promise<TDestination[]> {
         return super.toArray(options);
     }
@@ -156,14 +195,14 @@ class FunctionTransform<TSource, TDestination> extends BaseTransform<TSource, TD
         try {
             result = this.itemFunction(chunk);
         } catch (error) {
-            return callback(error as Error);
+            return this.failItem(error, chunk, callback);
         }
         if (typeof (result as PromiseLike<unknown> | undefined)?.then !== 'function') {
             return callback(null, result as TDestination);
         }
         (result as PromiseLike<TDestination>).then(
             (value) => callback(null, value),
-            (error) => callback(error),
+            (error) => this.failItem(error, chunk, callback),
         );
     }
 }
