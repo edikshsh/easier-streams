@@ -57,10 +57,21 @@ export class ConcurrentTransform<TSource, TDestination> extends BaseTransform<TS
         }
 
         try {
-            this.push(await this.transformer(item, this));
+            const result = await this.transformer(item, this);
+            // like the other transforms, drop empty results: pushing null would end the stream
+            if (result != null) {
+                this.push(result);
+            }
             return true;
         } catch (error) {
-            this.destroy(error as Error);
+            await new Promise<void>((resolve) =>
+                this.failItem(error, item, (fatal) => {
+                    if (fatal) {
+                        this.destroy(fatal);
+                    }
+                    resolve();
+                }),
+            );
         } finally {
             this.itemsDone++;
         }
@@ -86,6 +97,7 @@ export class ConcurrentTransform<TSource, TDestination> extends BaseTransform<TS
 
     async _destroy(error: Error | null, callback: (error: Error | null) => void): Promise<void> {
         this.itemQueue = [];
+        this.stopReportingErrors();
         await this.allWorkersFinished();
         callback(error);
     }

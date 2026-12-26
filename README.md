@@ -113,13 +113,12 @@ for await (const elem of stringsOnly) {
 
 #### `transformer.fork`
 
-Splits a stream into two based on a filter. Returns `{ filterTrueTransform, filterFalseTransform }`. Pipe the source into both outputs.
+Splits a stream into two based on a filter. Pipe the source into the fork, then read both `filterTrueTransform` and `filterFalseTransform`. If only one side is read, the other fills up and the fork stops.
 
 ```typescript
 const fork = transformer.fork((n: number) => n % 2 === 1);
 
-Readable.from([1, 2, 3]).pipe(fork.filterTrueTransform);
-Readable.from([1, 2, 3]).pipe(fork.filterFalseTransform);
+transformer.fromIterable([1, 2, 3]).pipeOne(fork);
 
 fork.filterTrueTransform.on('data', (n) => console.log('odd:', n));  // 1, 3
 fork.filterFalseTransform.on('data', (n) => console.log('even:', n)); // 2
@@ -127,7 +126,7 @@ fork.filterFalseTransform.on('data', (n) => console.log('even:', n)); // 2
 
 #### `transformer.callOnData`
 
-Runs a side-effect function on each chunk (on a deep clone) without modifying the stream output.
+Runs a side-effect function on each chunk and passes the same chunk on. The function gets the original object, so changing it changes the output.
 
 ```typescript
 const logger = transformer.callOnData((n: number) => console.log('seeing:', n));
@@ -230,7 +229,7 @@ const double = transformer.async.fromFunction(async (n: number) => n * 2);
 
 #### `transformer.async.fromFunctionConcurrent`
 
-Runs the async transform function with a configurable concurrency limit.
+Runs the async transform function with a configurable concurrency limit. Results are emitted as they finish, so **the order is not kept**.
 
 ```typescript
 const concurrent = transformer.async.fromFunctionConcurrent(
@@ -301,8 +300,8 @@ const asyncDouble = new SimpleAsyncTransform(async (n: number) => n * 2, { objec
 
 Base class for custom transforms. Extends Node.js `Transform` and adds:
 - `promisifyEvents(resolveEvents, rejectEvents)` — waits for stream events as a promise
-- `pipeOne(transform)` — pipes using `stream.pipeline` and returns the destination
-- `pipeBroadcast(transforms)` — broadcasts to multiple destinations (each receives every chunk)
+- `pipeOne(next)`, `pipeMap(fn)`, `pipeFilter(fn)` and the other chaining methods — see [Chaining](#chaining)
+- `toArray()` — typed version of Node's `toArray`
 
 ```typescript
 import { BaseTransform } from 'easier-streams';
@@ -316,7 +315,67 @@ class MyTransform extends BaseTransform<number, string> {
 
 ---
 
-### Chaining example
+### Chaining
+
+Each `pipe...` method adds a step and returns it, so steps can be chained. Types are checked along the chain, and every function can be sync or async.
+
+```typescript
+import { transformer, typed } from 'easier-streams';
+
+await transformer
+    .fromIterable(rows)
+    .pipeMap(parseRow)
+    .pipeFilter(isValid)
+    .pipeOne(typed<Row, string>(json2csvStream))   // stream from another library
+    .pipeTo(createWriteStream('out.csv'));         // resolves when written, rejects if any step fails
+```
+
+| Method | What it does |
+|---|---|
+| `pipeMap(fn)` | Replaces each item with the result. Returning `undefined` or `null` drops the item. |
+| `pipeMap(fn, { concurrency: 5 })` | The same, with up to 5 calls at once. **The order is not kept.** |
+| `pipeFilter(fn)` | Keeps the items for which `fn` returns `true`. A type guard narrows the type. |
+| `pipeTap(fn)` | Calls `fn` with each item, waits for it, and passes the item on. |
+| `pipeBatch(n)` | Groups items into arrays of `n`. The last one can be smaller. |
+| `pipeFlat()` | Emits the elements of each array one by one, without `null` and `undefined`. |
+| `pipeFork(fn)` | Splits the chain into `{ filterTrueTransform, filterFalseTransform }`. Read both. |
+| `pipeOne(next)` | Adds a ready-made transform, a function, or a stream from another library. |
+| `pipeBroadcast([a, b])` | Sends every item to each destination and returns a chain for each. The slowest one sets the pace, and if one fails, all of them stop. |
+| `pipeTo(writable)` | Ends the chain. Resolves when everything is written, and rejects if any step fails. |
+
+- **`.map()` and `.filter()` without the prefix are Node's own methods.** They return a plain, untyped `Readable`, which has none of the methods above. Editors show them struck through on a chain.
+- `typed<In, Out>(stream)` declares the item types of another library's stream. It is a promise to the compiler and isn't checked at runtime. Without it, the next step receives `unknown`.
+
+#### Collecting failed items
+
+By default an error stops the whole chain. With `errorsTo`, items that fail in the steps **above** it go to an error stream, and the chain continues:
+
+```typescript
+import { StreamError, transformer } from 'easier-streams';
+
+const errors = transformer.passThrough<StreamError>();
+
+const chain = transformer
+    .fromIterable(['1', 'oops', '3'])
+    .pipeMap((text) => {
+        const n = Number(text);
+        if (Number.isNaN(n)) throw new Error('not a number');
+        return n;
+    })
+    .errorsTo(errors);
+
+const [numbers, failed] = await Promise.all([chain.toArray(), errors.toArray()]);
+// numbers: [1, 3]
+// failed:  [StreamError { error: Error('not a number'), data: 'oops' }]
+```
+
+- Use `errorsTo` several times to send different parts of a chain to different streams.
+- The error stream ends when all the steps using it are done. Chains that run together can share one.
+- **Something must read the error stream.** When it is full the chain waits, so failures don't pile up in memory.
+- `data` is the item as the failing step received it.
+- Errors from the source, or from streams of other libraries, still stop the chain: Node destroys a stream once it reports an error.
+
+#### Full example
 
 ```typescript
 import { Readable } from 'stream';

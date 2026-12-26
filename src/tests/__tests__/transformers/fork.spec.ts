@@ -88,4 +88,36 @@ describe('fork', () => {
             expect(filteredValues).toEqual([1, 3, 5, 7]);
         });
     });
+
+    describe('failing predicate', () => {
+        const failure = new Error('bad predicate');
+
+        it('should send a sync predicate error to both branches', async () => {
+            const fork = transformer.fork((_: number): boolean => {
+                throw failure;
+            });
+            transformer.fromIterable([1]).pipeOne(fork);
+
+            const results = await Promise.allSettled([
+                fork.filterTrueTransform.toArray(),
+                fork.filterFalseTransform.toArray(),
+            ]);
+
+            expect(results.map((r) => r.status === 'rejected' && r.reason)).toEqual([failure, failure]);
+        });
+
+        it('should send an async predicate error to both branches', async () => {
+            const fork = transformer.async.fork(async (_: number): Promise<boolean> => {
+                throw failure;
+            });
+            transformer.fromIterable([1]).pipeOne(fork);
+
+            const results = await Promise.allSettled([
+                fork.filterTrueTransform.toArray(),
+                fork.filterFalseTransform.toArray(),
+            ]);
+
+            expect(results.map((r) => r.status === 'rejected' && r.reason)).toEqual([failure, failure]);
+        });
+    });
 });

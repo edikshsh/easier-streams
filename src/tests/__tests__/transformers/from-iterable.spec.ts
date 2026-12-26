@@ -1,5 +1,5 @@
 import { transformer } from '../../../streams/transformer';
-import { range } from '../../../helpers/helper-functions';
+import { range, sleep } from '../../../helpers/helper-functions';
 
 describe('fromIterable', () => {
     it('output all data from iterable', async () => {
@@ -36,5 +36,33 @@ describe('fromIterable (async)', () => {
 
         const result = await fromIterableTransform.toArray();
         expect(result).toEqual(range(8, 1));
+    });
+
+    it('forwards an error thrown by the source', async () => {
+        const failure = new Error('bad source');
+        async function* failing() {
+            yield 1;
+            throw failure;
+        }
+
+        await expect(transformer.async.fromIterable(failing()).toArray()).rejects.toBe(failure);
+    });
+
+    it('closes the source when the consumer stops early', async () => {
+        let closed = false;
+        async function* endless() {
+            try {
+                for (let i = 0; ; i++) yield i;
+            } finally {
+                closed = true;
+            }
+        }
+
+        for await (const n of transformer.async.fromIterable(endless())) {
+            if (n === 3) break;
+        }
+        await sleep(20);
+
+        expect(closed).toBe(true);
     });
 });

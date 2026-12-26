@@ -17,11 +17,12 @@ export class SimpleTransform<TSource, TDestination>
     }
 
     _transform(chunk: TSource, encoding: BufferEncoding, callback: TypedTransformCallback<TDestination>) {
+        let result: TDestination | undefined;
         try {
-            const result = this.transformer(chunk, this);
-            callback(null, result);
+            result = this.transformer(chunk, this);
         } catch (error) {
-            callback(error as Error);
+            return this.failItem(error, chunk, callback);
         }
+        callback(null, result);
     }
 }
